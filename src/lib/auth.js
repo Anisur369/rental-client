@@ -33,7 +33,7 @@ export const auth = betterAuth({
 	session: {
 		cookieCache: {
 			enabled: true, // Enable caching session in cookie (default: `false`)	
-			maxAge: 300, // 5 minutes
+			maxAge: 3000, // 7 minutes
 			strategy: "jwt"
 		}
 	},

@@ -89,7 +89,7 @@ function calculateRentalUnits(startDate, endDate, rentalType) {
   return totalDays;
 }
 
-export default function EquipmentDetailsPage() {
+export default async function EquipmentDetailsPage() {
   const params = useParams();
   const router = useRouter();
   const { data: session, isPending } = useSession();
@@ -162,6 +162,17 @@ export default function EquipmentDetailsPage() {
       active = false;
     };
   }, [equipmentId, isPending, session]);
+  
+  // const jwtToken=await auth.api.getToken({
+  //   headers: await headers(),
+  // })
+  // const { data, error } = await authClient.token()
+  // console.log(data?.token)
+  // const res = await fetch(`http://localhost:5000/`, {
+  //   headers: {
+  //     authorization: jwtToken?.token
+  //   }
+  // })
 
   const billingUnits = useMemo(() => {
     return calculateRentalUnits(
