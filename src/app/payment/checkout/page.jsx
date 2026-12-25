@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   CreditCard,
   ShieldCheck,
@@ -15,21 +16,8 @@ import {
   ArrowLeft,
   AlertCircle,
   Lock,
+  ShoppingBag,
 } from "lucide-react";
-
-const DEFAULT_BOOKING_DRAFT = {
-  equipmentId: "eq-101",
-  equipmentName: "Bosch Heavy Duty Rotary Hammer",
-  category: "Construction Equipment",
-  rentalType: "Daily",
-  startDate: "2026-11-24",
-  endDate: "2026-11-26",
-  requiredQuantity: 1,
-  contactNumber: "+880 1700-000000",
-  deliveryAddress: "Gazipur Sadar, Gazipur, Bangladesh",
-  additionalNotes: "Deliver in the morning if possible.",
-  totalAmount: 5400,
-};
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -47,63 +35,109 @@ function CheckoutContent() {
   const searchParams = useSearchParams();
   const { data: session, isPending } = useSession();
 
-  const [booking, setBooking] = useState(DEFAULT_BOOKING_DRAFT);
+  const [booking, setBooking] = useState(null);
+  const [ready, setReady] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
-    const queryAmount = searchParams.get("amount");
-    const queryEquipment = searchParams.get("equipment");
-    const queryBookingId = searchParams.get("bookingId");
+    let active = true;
 
-    let savedDraft = null;
-    if (typeof window !== "undefined") {
-      try {
-        const raw = sessionStorage.getItem("pending_rental_booking");
-        if (raw) {
-          savedDraft = JSON.parse(raw);
+    async function loadDraft() {
+      // Defer state updates so they happen asynchronously after mount.
+      await Promise.resolve();
+      if (!active) return;
+
+      const queryBookingId = searchParams.get("bookingId");
+
+      let savedDraft = null;
+      if (typeof window !== "undefined") {
+        try {
+          const raw = sessionStorage.getItem("pending_rental_booking");
+          if (raw) {
+            savedDraft = JSON.parse(raw);
+          }
+        } catch {
+          savedDraft = null;
         }
-      } catch {
-        savedDraft = null;
+      }
+
+      let resolvedBooking = null;
+
+      if (queryBookingId) {
+        // Reload/resume an existing unpaid booking from the server.
+        try {
+          const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
+          const res = await fetch(`${baseUrl}/api/bookings/${queryBookingId}`, {
+            headers: await getAuthHeaders(),
+            credentials: "include",
+            cache: "no-store",
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            const serverBooking = data?.data || data?.booking || null;
+            if (serverBooking) {
+              resolvedBooking = {
+                ...serverBooking,
+                bookingId: String(serverBooking._id || queryBookingId),
+                sessionId: serverBooking.stripeSessionId || "",
+              };
+            }
+          }
+        } catch {
+          resolvedBooking = null;
+        }
+
+        if (
+          !resolvedBooking &&
+          savedDraft &&
+          savedDraft.equipmentId &&
+          String(savedDraft.bookingId || "") === queryBookingId
+        ) {
+          resolvedBooking = { ...savedDraft, bookingId: queryBookingId };
+        }
+      } else if (savedDraft && savedDraft.equipmentId) {
+        resolvedBooking = savedDraft;
+      }
+
+      if (active) {
+        setBooking(resolvedBooking);
+        setReady(true);
       }
     }
 
-    setBooking((prev) => ({
-      ...prev,
-      ...(savedDraft || {}),
-      ...(queryBookingId ? { bookingId: queryBookingId } : {}),
-      ...(queryEquipment ? { equipmentName: queryEquipment } : {}),
-      ...(queryAmount && !Number.isNaN(Number(queryAmount))
-        ? { totalAmount: Number(queryAmount) }
-        : {}),
-    }));
+    loadDraft();
+    return () => {
+      active = false;
+    };
   }, [searchParams]);
 
   const handleStripeCheckout = async () => {
+    if (!booking) return;
     setErrorMsg("");
     setProcessing(true);
 
     const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
     const payload = {
-      ...booking,
+      ...(booking.bookingId ? { bookingId: booking.bookingId } : {}),
+      equipmentId: booking.equipmentId,
+      equipmentName: booking.equipmentName,
+      ownerEmail: booking.ownerEmail || "",
       customerName: session?.user?.name || booking.customerName || "Customer",
       customerEmail: session?.user?.email || booking.customerEmail || "",
-      successUrl:
-        typeof window !== "undefined"
-          ? `${window.location.origin}/payment/success`
-          : "/payment/success",
-      cancelUrl:
-        typeof window !== "undefined"
-          ? `${window.location.origin}/payment/cancel`
-          : "/payment/cancel",
+      startDate: booking.startDate,
+      endDate: booking.endDate,
+      requiredQuantity: Number(booking.requiredQuantity || 1),
+      contactNumber: booking.contactNumber || "",
+      deliveryAddress: booking.deliveryAddress || "",
+      additionalNotes: booking.additionalNotes || "",
+      rentalType: booking.rentalType || "Daily",
     };
 
     try {
       const res = await fetch(`${baseUrl}/api/payments/create-checkout-session`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(payload),
       });
@@ -121,47 +155,47 @@ function CheckoutContent() {
         return;
       }
 
-      const mockTxnId =
-        data?.transactionId || data?.sessionId || `txn_${Date.now()}`;
-      router.push(
-        `/payment/success?session_id=${encodeURIComponent(
-          mockTxnId
-        )}&amount=${encodeURIComponent(String(booking.totalAmount || 0))}`
-      );
+      throw new Error("Stripe checkout URL was not returned by server.");
     } catch (err) {
-      // Fallback flow when backend Stripe endpoint is not yet running locally
-      const fallbackTxn = `demo_txn_${Date.now()}`;
-      if (typeof window !== "undefined") {
-        sessionStorage.setItem(
-          "last_payment_record",
-          JSON.stringify({
-            ...payload,
-            transactionId: fallbackTxn,
-            paymentStatus: "Paid",
-            bookingStatus: "Confirmed",
-            paidAt: new Date().toISOString(),
-          })
-        );
-      }
       setErrorMsg(
-        err?.message ||
-          "Stripe backend endpoint unavailable; proceeding to payment confirmation."
-      );
-      router.push(
-        `/payment/success?session_id=${encodeURIComponent(
-          fallbackTxn
-        )}&amount=${encodeURIComponent(String(booking.totalAmount || 0))}`
+        err?.message || "Could not start Stripe Checkout. Please try again."
       );
     } finally {
       setProcessing(false);
     }
   };
 
-  if (isPending) {
+  if (isPending || !ready) {
     return (
       <section className="min-h-screen bg-slate-50 py-14">
         <div className="mx-auto max-w-4xl px-4">
           <div className="h-80 w-full animate-pulse rounded-2xl bg-slate-200" />
+        </div>
+      </section>
+    );
+  }
+
+  if (!booking) {
+    return (
+      <section className="flex min-h-[60vh] items-center justify-center bg-slate-50 px-4 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+            <ShoppingBag className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-slate-900">
+            No Pending Booking Found
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Choose an equipment item and submit the booking form to continue to
+            secure Stripe Checkout.
+          </p>
+          <Link
+            href="/equipment"
+            className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Browse Equipment</span>
+          </Link>
         </div>
       </section>
     );
@@ -193,13 +227,13 @@ function CheckoutContent() {
               </h1>
               <p className="mt-1 text-sm text-slate-600">
                 Review your rental details before completing secure payment via
-                Stripe[cite: 23].
+                Stripe.
               </p>
             </div>
 
             {errorMsg && (
-              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                 <span>{errorMsg}</span>
               </div>
             )}
@@ -301,7 +335,7 @@ function CheckoutContent() {
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                 <span>
                   Payments are processed securely via Stripe. Upon completion,
-                  your booking and transaction record are saved automatically[cite: 23].
+                  your booking and transaction record are saved automatically.
                 </span>
               </div>
             </div>

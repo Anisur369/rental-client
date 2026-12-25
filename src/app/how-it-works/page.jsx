@@ -18,21 +18,21 @@ const CUSTOMER_STEPS = [
     icon: Search,
     title: "Find & Compare Equipment",
     description:
-      "Browse approved listings by equipment name, category, location, rental type (Daily, Weekly, Monthly), price range, or availability[cite: 2, 8].",
+      "Browse approved listings by equipment name, category, location, rental type (Daily, Weekly, Monthly), price range, or availability.",
   },
   {
     step: "02",
     icon: CalendarCheck,
     title: "Select Dates & Quantity",
     description:
-      "Open equipment details, choose your rental start and end dates, required quantity, contact number, and delivery address[cite: 7].",
+      "Open equipment details, choose your rental start and end dates, required quantity, contact number, and delivery address.",
   },
   {
     step: "03",
     icon: CreditCard,
     title: "Pay Securely via Stripe",
     description:
-      "Review the calculated rental amount, complete Stripe checkout, and track your booking status and payment history in My Rentals[cite: 2, 7, 9].",
+      "Review the calculated rental amount, complete Stripe checkout, and track your booking status and payment history in My Rentals.",
   },
 ];
 
@@ -42,40 +42,40 @@ const OWNER_STEPS = [
     icon: PackagePlus,
     title: "List Your Equipment",
     description:
-      "Add equipment details, brand, model, condition, rental pricing, rental terms, and upload photos via imgbb—starting with Pending status[cite: 10].",
+      "Add equipment details, brand, model, condition, rental pricing, rental terms, and upload photos via imgbb—starting with Pending status.",
   },
   {
     step: "02",
     icon: ShieldCheck,
     title: "Admin Approval & Visibility",
     description:
-      "Admins review and approve listings so verified equipment becomes live for customers across the platform[cite: 2, 12].",
+      "Admins review and approve listings so verified equipment becomes live for customers across the platform.",
   },
   {
     step: "03",
     icon: ClipboardList,
     title: "Manage Inventory & Rentals",
     description:
-      "Update pricing or quantities in My Equipment and monitor customer rental durations, booking amounts, and payment status[cite: 10, 11].",
+      "Update pricing or quantities in My Equipment and monitor customer rental durations, booking amounts, and payment status.",
   },
 ];
 
 const FAQS = [
   {
     q: "How is the total rental amount calculated?",
-    a: "The total rental amount is calculated from the equipment's rental rate (Daily, Weekly, or Monthly), rental duration, and required quantity before Stripe checkout[cite: 2, 7].",
+    a: "The total rental amount is calculated from the equipment's rental rate (Daily, Weekly, or Monthly), rental duration, and required quantity before Stripe checkout.",
   },
   {
     q: "What happens when a new equipment item is added?",
-    a: "Newly added equipment starts in Pending status until an Admin reviews and approves it for public rental browsing[cite: 2, 10, 12].",
+    a: "Newly added equipment starts in Pending status until an Admin reviews and approves it for public rental browsing.",
   },
   {
     q: "Where can I view my bookings and saved favorites?",
-    a: "Logged-in customers can view active and past bookings under My Rentals and manage saved items under Favorites in the dashboard[cite: 9].",
+    a: "Logged-in customers can view active and past bookings under My Rentals and manage saved items under Favorites in the dashboard.",
   },
   {
     q: "What if a payment is cancelled or fails?",
-    a: "If checkout is cancelled or not completed, no charge is finalized and you can retry payment or return to browse equipment[cite: 2].",
+    a: "If checkout is cancelled or not completed, no charge is finalized and you can retry payment or return to browse equipment.",
   },
 ];
 
@@ -100,7 +100,7 @@ export default function HowItWorksPage() {
             <p className="mt-4 text-base leading-relaxed text-slate-300 sm:text-lg">
               See how customers book equipment with transparent pricing and
               Stripe checkout, and how equipment owners list inventory and
-              track incoming rentals[cite: 2, 7, 11].
+              track incoming rentals.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3.5">

@@ -42,12 +42,21 @@ function GoogleIcon({ className = "h-5 w-5" }) {
 function SignInContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") || "/dashboard";
+  const rawCallbackUrl = searchParams.get("callbackUrl") || "/dashboard";
+  const callbackUrl =
+    rawCallbackUrl.startsWith("/") && !rawCallbackUrl.startsWith("//")
+      ? rawCallbackUrl
+      : "/dashboard";
+  const authError = searchParams.get("error");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState(
+    authError === "suspended"
+      ? "Your account has been suspended. Please contact an administrator."
+      : ""
+  );
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -63,40 +72,6 @@ function SignInContent() {
       });
     } catch {
       // Fallback if SweetAlert2 modal is dismissed
-    }
-  };
-
-  const syncJwtToken = async (userEmail, userName) => {
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
-    if (!baseUrl) return;
-
-    try {
-      const res = await fetch(`${baseUrl}/api/auth/jwt`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          email: userEmail,
-          name: userName,
-        }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.token || data?.accessToken) {
-          localStorage.setItem(
-            "equiprent_access_token",
-            data.token || data.accessToken
-          );
-        }
-        if (data?.user?.role || data?.role) {
-          localStorage.setItem("userRole", data.user?.role || data.role);
-        }
-      }
-    } catch {
-      // Proceed even if separate JWT endpoint is handled by Better Auth session
     }
   };
 
@@ -122,14 +97,15 @@ function SignInContent() {
       }
 
       const loggedUser = result?.data?.user;
-      await syncJwtToken(
-        loggedUser?.email || email.trim(),
-        loggedUser?.name || ""
+      const roleValue = String(loggedUser?.role || "Customer").toLowerCase();
+      localStorage.setItem(
+        "userRole",
+        roleValue === "owner"
+          ? "Owner"
+          : roleValue === "admin"
+          ? "Admin"
+          : "Customer"
       );
-
-      if (loggedUser?.role) {
-        localStorage.setItem("userRole", loggedUser.role);
-      }
 
       await notifySuccess("Welcome Back!", "You have signed in successfully.");
       router.push(callbackUrl);

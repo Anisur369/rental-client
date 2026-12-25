@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   CheckCircle2,
   Receipt,
@@ -11,6 +12,8 @@ import {
   ArrowRight,
   ShoppingBag,
   Package,
+  AlertCircle,
+  ArrowLeft,
 } from "lucide-react";
 
 function formatDate(dateStr) {
@@ -26,103 +29,81 @@ function formatDate(dateStr) {
 
 function PaymentSuccessContent() {
   const searchParams = useSearchParams();
-  const sessionId =
-    searchParams.get("session_id") ||
-    searchParams.get("transactionId") ||
-    `txn_${Date.now()}`;
-  const queryAmount = searchParams.get("amount");
+  const sessionId = searchParams.get("session_id") || "";
+  const isDemoPayment = sessionId.startsWith("demo_");
 
   const [record, setRecord] = useState(null);
   const [confirming, setConfirming] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
     let active = true;
-    let savedData = null;
-
-    if (typeof window !== "undefined") {
-      try {
-        const rawLast = sessionStorage.getItem("last_payment_record");
-        const rawDraft = sessionStorage.getItem("pending_rental_booking");
-        if (rawLast) {
-          savedData = JSON.parse(rawLast);
-        } else if (rawDraft) {
-          savedData = JSON.parse(rawDraft);
-        }
-      } catch {
-        savedData = null;
-      }
-    }
-
-    const resolvedAmount =
-      queryAmount && !Number.isNaN(Number(queryAmount))
-        ? Number(queryAmount)
-        : Number(savedData?.totalAmount ?? 5400);
-
-    const baseRecord = {
-      transactionId: savedData?.transactionId || sessionId,
-      equipmentName: savedData?.equipmentName || "Rented Equipment",
-      startDate: savedData?.startDate || "",
-      endDate: savedData?.endDate || "",
-      requiredQuantity: savedData?.requiredQuantity || 1,
-      totalAmount: resolvedAmount,
-      paymentStatus: "Paid",
-      bookingStatus: "Confirmed",
-    };
-
-    if (active) {
-      setRecord(baseRecord);
-    }
 
     async function verifyAndSaveBooking() {
+      if (!sessionId) {
+        if (active) {
+          setErrorMsg("Missing Stripe payment session reference.");
+          setConfirming(false);
+        }
+        return;
+      }
+
       const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
       if (!baseUrl) {
-        if (active) setConfirming(false);
+        if (active) {
+          setErrorMsg("API server URL is not configured.");
+          setConfirming(false);
+        }
         return;
       }
 
       try {
         const res = await fetch(`${baseUrl}/api/payments/confirm`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: await getAuthHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
-          body: JSON.stringify({
-            sessionId,
-            bookingDraft: savedData || null,
-            totalAmount: resolvedAmount,
-          }),
+          body: JSON.stringify({ sessionId }),
         });
 
-        if (res.ok) {
-          const data = await res.json();
-          const serverRecord = data?.data || data?.booking || data?.payment;
-          if (active && serverRecord) {
-            setRecord((prev) => ({
-              ...prev,
-              ...serverRecord,
-              transactionId:
-                serverRecord.transactionId ||
-                serverRecord.sessionId ||
-                prev.transactionId,
-              totalAmount: Number(
-                serverRecord.totalAmount ??
-                  serverRecord.amount ??
-                  prev.totalAmount
-              ),
-              paymentStatus: serverRecord.paymentStatus || "Paid",
-              bookingStatus: serverRecord.bookingStatus || "Confirmed",
-            }));
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(
+            data?.message || "Could not verify your Stripe payment session."
+          );
+        }
+
+        const serverRecord = data?.data || data?.booking || data?.payment;
+        if (!serverRecord) {
+          throw new Error("Payment was not verified by the server.");
+        }
+
+        if (active) {
+          setRecord({
+            ...serverRecord,
+            transactionId:
+              serverRecord.transactionId || serverRecord.sessionId || sessionId,
+            totalAmount: Number(
+              serverRecord.totalAmount ?? serverRecord.amount ?? 0
+            ),
+            paymentStatus: serverRecord.paymentStatus || "Paid",
+            bookingStatus: serverRecord.bookingStatus || "Confirmed",
+          });
+          setErrorMsg("");
+          if (typeof window !== "undefined") {
+            sessionStorage.removeItem("pending_rental_booking");
+            sessionStorage.removeItem("last_payment_record");
           }
         }
-      } catch {
-        // Keep confirmed record displayed even if offline/fallback mode is active
+      } catch (err) {
+        if (active) {
+          setErrorMsg(
+            err?.message ||
+              "We could not verify your payment. If you were charged, please check My Rentals."
+          );
+        }
       } finally {
         if (active) {
           setConfirming(false);
-          if (typeof window !== "undefined") {
-            sessionStorage.removeItem("pending_rental_booking");
-          }
         }
       }
     }
@@ -131,7 +112,64 @@ function PaymentSuccessContent() {
     return () => {
       active = false;
     };
-  }, [sessionId, queryAmount]);
+  }, [sessionId]);
+
+  if (confirming) {
+    return (
+      <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(16,185,129,0.12),transparent_60%)]" />
+        <div className="relative w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xl">
+          <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-amber-500 border-t-transparent" />
+          <h1 className="mt-5 text-xl font-extrabold text-slate-900">
+            Verifying your payment...
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Please wait while we confirm your Stripe payment and update your
+            booking.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  if (errorMsg || !record) {
+    return (
+      <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(244,63,94,0.1),transparent_60%)]" />
+        <div className="relative w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl sm:p-8">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-rose-100 text-rose-600 ring-8 ring-rose-50">
+            <AlertCircle className="h-9 w-9" />
+          </div>
+          <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 ring-1 ring-rose-200">
+            Payment Not Verified
+          </span>
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
+            We could not confirm this payment
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            {errorMsg ||
+              "The payment session is invalid or has not been completed."}
+          </p>
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+            <Link
+              href="/dashboard/my-rentals"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-sm transition hover:bg-amber-400"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span>View My Rentals</span>
+            </Link>
+            <Link
+              href="/equipment"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-800 transition hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Browse Equipment</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
@@ -146,72 +184,71 @@ function PaymentSuccessContent() {
 
           <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
             <Receipt className="h-3.5 w-3.5" />
-            {confirming ? "Finalizing Booking..." : "Payment Completed"}
+            {isDemoPayment ? "Demo Payment Completed" : "Payment Completed"}
           </span>
 
           <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
             Rental Booking Confirmed!
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Your Stripe payment succeeded, your booking status is updated, and
-            your transaction details have been recorded[cite: 23].
+            {isDemoPayment
+              ? "Your demo payment completed successfully, your booking is confirmed, and the transaction details were saved to MongoDB."
+              : "Your Stripe payment succeeded, your booking status is updated, and your transaction details have been recorded."}
           </p>
         </div>
 
         {/* Transaction & Booking Details */}
-        {record && (
-          <div className="mt-6 space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-5 text-sm">
-            <div className="flex items-center justify-between gap-4 border-b border-slate-200/70 pb-3">
-              <span className="font-semibold text-slate-500">
-                Transaction / Session ID
-              </span>
-              <span className="max-w-[220px] truncate font-mono text-xs font-bold text-slate-900">
-                {record.transactionId}
-              </span>
-            </div>
+        <div className="mt-6 space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-5 text-sm">
+          <div className="flex items-center justify-between gap-4 border-b border-slate-200/70 pb-3">
+            <span className="font-semibold text-slate-500">
+              Transaction / Session ID
+            </span>
+            <span className="max-w-[220px] truncate font-mono text-xs font-bold text-slate-900">
+              {record.transactionId}
+            </span>
+          </div>
 
+          <div className="flex items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
+              <Package className="h-4 w-4 text-amber-600" />
+              Equipment
+            </span>
+            <span className="text-right font-bold text-slate-900">
+              {record.equipmentName}
+            </span>
+          </div>
+
+          {(record.startDate || record.endDate) && (
             <div className="flex items-center justify-between gap-4">
               <span className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
-                <Package className="h-4 w-4 text-amber-600" />
-                Equipment
+                <Calendar className="h-4 w-4 text-amber-600" />
+                Rental Period
               </span>
-              <span className="text-right font-bold text-slate-900">
-                {record.equipmentName}
-              </span>
-            </div>
-
-            {(record.startDate || record.endDate) && (
-              <div className="flex items-center justify-between gap-4">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
-                  <Calendar className="h-4 w-4 text-amber-600" />
-                  Rental Period
-                </span>
-                <span className="font-semibold text-slate-800">
-                  {formatDate(record.startDate)} – {formatDate(record.endDate)}
-                </span>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-4">
-              <span className="font-semibold text-slate-500">
-                Booking Status
-              </span>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-                {record.bookingStatus || "Confirmed"}
+              <span className="font-semibold text-slate-800">
+                {formatDate(record.startDate)} – {formatDate(record.endDate)}
               </span>
             </div>
+          )}
 
-            <div className="flex items-center justify-between gap-4 border-t border-slate-200/70 pt-3">
-              <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
-                <CreditCard className="h-4 w-4 text-amber-600" />
-                Amount Paid
-              </span>
-              <span className="text-xl font-black text-slate-900">
-                ৳{Number(record.totalAmount || 0).toLocaleString()}
-              </span>
-            </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="font-semibold text-slate-500">
+              Booking Status
+            </span>
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+              {record.bookingStatus || "Confirmed"}
+            </span>
           </div>
-        )}
+
+          <div className="flex items-center justify-between gap-4 border-t border-slate-200/70 pt-3">
+            <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+              <CreditCard className="h-4 w-4 text-amber-600" />
+              Amount Paid
+            </span>
+            <span className="text-xl font-black text-slate-900">
+              ৳{Number(record.totalAmount || 0).toLocaleString()}
+            </span>
+          </div>
+        </div>
 
         {/* Action Buttons */}
         <div className="mt-7 flex flex-col gap-3 sm:flex-row">

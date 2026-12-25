@@ -19,7 +19,7 @@ const HOW_IT_WORKS_STEPS = [
     step: "01",
     title: "Browse & Compare",
     description:
-      "Search approved equipment by category, location, price, or availability to find the exact tool you need[cite: 81, 84].",
+      "Search approved equipment by category, location, price, or availability to find the exact tool you need.",
     icon: SearchCheck,
     badgeStyle: "bg-amber-100 text-amber-800",
   },
@@ -27,7 +27,7 @@ const HOW_IT_WORKS_STEPS = [
     step: "02",
     title: "Select Rental Period",
     description:
-      "Pick your start and end dates, choose required quantity, and review transparent daily, weekly, or monthly rates[cite: 82, 83].",
+      "Pick your start and end dates, choose required quantity, and review transparent daily, weekly, or monthly rates.",
     icon: CalendarRange,
     badgeStyle: "bg-sky-100 text-sky-800",
   },
@@ -35,7 +35,7 @@ const HOW_IT_WORKS_STEPS = [
     step: "03",
     title: "Pay Securely via Stripe",
     description:
-      "Complete checkout safely with Stripe and receive instant booking confirmation and transaction records in your dashboard[cite: 83, 85].",
+      "Complete checkout safely with Stripe and receive instant booking confirmation and transaction records in your dashboard.",
     icon: CreditCard,
     badgeStyle: "bg-emerald-100 text-emerald-800",
   },
@@ -118,7 +118,7 @@ function ExtraSections() {
             </h2>
             <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
               Renting equipment takes just three straightforward steps from
-              selection to secure payment confirmation[cite: 79, 82, 83].
+              selection to secure payment confirmation.
             </p>
           </motion.div>
 
@@ -188,7 +188,7 @@ function ExtraSections() {
               </h2>
               <p className="max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
                 Partnering with reliable providers who keep their equipment
-                well-maintained and ready for timely rentals[cite: 79, 82].
+                well-maintained and ready for timely rentals.
               </p>
             </div>
 

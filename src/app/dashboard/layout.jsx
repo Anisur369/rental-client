@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { signOut, useSession } from "@/lib/auth-client";
+import { signOut } from "@/lib/auth-client";
+import { useUserRole } from "@/lib/useUserRole";
 import {
   LayoutDashboard,
   PackagePlus,
@@ -50,29 +51,22 @@ const ROLE_MENUS = {
   ],
 };
 
+function isRouteAllowed(pathname, role) {
+  const menu = ROLE_MENUS[role] || ROLE_MENUS.Customer;
+  return menu.some((item) =>
+    item.href === "/dashboard"
+      ? pathname === "/dashboard"
+      : pathname === item.href || pathname?.startsWith(`${item.href}/`)
+  );
+}
+
 export default function DashboardLayout({ children }) {
-  const { data: session, isPending } = useSession();
+  const { session, isPending, role, loadingRole, isSuspended } = useUserRole();
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const detectedRole =
-    session?.user?.role ||
-    (typeof window !== "undefined" && localStorage.getItem("userRole")) ||
-    "Customer";
-
-  const [activeRole, setActiveRole] = useState("Customer");
-
-  useEffect(() => {
-    const normalized =
-      String(detectedRole).charAt(0).toUpperCase() +
-      String(detectedRole).slice(1).toLowerCase();
-    if (ROLE_MENUS[normalized]) {
-      setActiveRole(normalized);
-    } else {
-      setActiveRole("Customer");
-    }
-  }, [detectedRole]);
+  const activeRole = role || "Customer";
 
   useEffect(() => {
     if (!isPending && !session?.user) {
@@ -80,12 +74,45 @@ export default function DashboardLayout({ children }) {
     }
   }, [isPending, session, pathname, router]);
 
+  useEffect(() => {
+    if (!isSuspended) return undefined;
+
+    let active = true;
+    async function handleSuspendedAccount() {
+      try {
+        await signOut();
+      } catch {
+        // Session may already be revoked on the server.
+      }
+      if (!active) return;
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("userRole");
+      }
+      router.replace("/sign-in?error=suspended");
+    }
+
+    handleSuspendedAccount();
+    return () => {
+      active = false;
+    };
+  }, [isSuspended, router]);
+
+  useEffect(() => {
+    if (isPending || !session?.user || loadingRole || !role) return;
+    if (!isRouteAllowed(pathname || "/dashboard", role)) {
+      router.replace("/dashboard");
+    }
+  }, [isPending, session, loadingRole, role, pathname, router]);
+
   const handleSignOut = async () => {
     await signOut();
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("userRole");
+    }
     router.push("/sign-in");
   };
 
-  if (isPending) {
+  if (isPending || (session?.user && loadingRole)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -98,8 +125,16 @@ export default function DashboardLayout({ children }) {
     );
   }
 
-  if (!session?.user) {
+  if (!session?.user || !role) {
     return null;
+  }
+
+  if (!isRouteAllowed(pathname || "/dashboard", role)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
+        Redirecting to your dashboard...
+      </div>
+    );
   }
 
   const menuItems = ROLE_MENUS[activeRole] || ROLE_MENUS.Customer;
@@ -248,33 +283,13 @@ export default function DashboardLayout({ children }) {
                   {activeRole} Dashboard
                 </h1>
                 <p className="hidden text-xs text-slate-500 sm:block">
-                  Manage equipment, rentals, payments, and account settings[cite: 146]
+                  Manage equipment, rentals, payments, and account settings
                 </p>
               </div>
             </div>
 
-            {/* Role View Switcher & Quick Profile Link */}
+            {/* Quick Profile Link */}
             <div className="flex items-center gap-3">
-              <div className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1 sm:flex">
-                {["Customer", "Owner", "Admin"].map((roleOption) => (
-                  <button
-                    key={roleOption}
-                    type="button"
-                    onClick={() => {
-                      setActiveRole(roleOption);
-                      localStorage.setItem("userRole", roleOption);
-                    }}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
-                      activeRole === roleOption
-                        ? "bg-amber-500 text-slate-950"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    {roleOption}
-                  </button>
-                ))}
-              </div>
-
               <Link
                 href="/dashboard/profile"
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 transition hover:border-amber-300 hover:bg-amber-50"

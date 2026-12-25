@@ -122,7 +122,7 @@ function CustomerReviews() {
           </h2>
           <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
             Hear from renters and equipment owners using our platform for
-            projects, events, and daily operations[cite: 64, 66].
+            projects, events, and daily operations.
           </p>
         </motion.div>
 

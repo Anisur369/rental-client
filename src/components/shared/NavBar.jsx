@@ -1,10 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "@/lib/auth-client";
-import { Wrench, Menu, X, LayoutDashboard, LogOut, User } from "lucide-react";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
+import { Wrench, Menu, X, LayoutDashboard, LogOut } from "lucide-react";
+
+function getUserInitial(name) {
+  return String(name || "U").trim().charAt(0).toUpperCase() || "U";
+}
 
 export default function NavBar() {
   const { data: session, isPending } = useSession();
@@ -12,8 +17,57 @@ export default function NavBar() {
   const pathname = usePathname();
   const router = useRouter();
 
+  const sessionEmail = session?.user?.email || "";
+  const sessionId = session?.user?.id || "";
+  const sessionImage = session?.user?.image || "";
+  const userKey = session?.user ? `${sessionId}|${sessionEmail}` : "";
+  const [fetchedProfile, setFetchedProfile] = useState({ key: "", image: "" });
+  const [failedImage, setFailedImage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    if (isPending || !userKey || !sessionEmail) return undefined;
+
+    async function loadProfileImage() {
+      try {
+        const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
+        if (!baseUrl) return;
+
+        const res = await fetch(`${baseUrl}/api/users/profile`, {
+          headers: await getAuthHeaders(),
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+
+        const data = await res.json().catch(() => ({}));
+        const profile = data?.data || data?.user || data;
+        if (active && profile && profile.image !== undefined) {
+          setFetchedProfile({ key: userKey, image: profile.image || "" });
+        }
+      } catch {
+        // Fall back to the Better Auth session image.
+      }
+    }
+
+    loadProfileImage();
+    return () => {
+      active = false;
+    };
+  }, [isPending, userKey, sessionEmail, sessionImage, pathname]);
+
+  const profileImage =
+    fetchedProfile.key === userKey ? fetchedProfile.image : "";
+  const candidateImage = profileImage || sessionImage;
+  const userImage =
+    candidateImage && candidateImage !== failedImage ? candidateImage : "";
+
   const handleSignOut = async () => {
     await signOut();
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("userRole");
+    }
     setIsMobileMenuOpen(false);
     router.push("/sign-in");
   };
@@ -83,8 +137,19 @@ export default function NavBar() {
             <div className="h-9 w-28 animate-pulse rounded-lg bg-slate-200" />
           ) : session?.user ? (
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-700">
-                <User className="h-4 w-4 text-amber-600" />
+              <div className="flex items-center gap-2 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm font-medium text-slate-700">
+                {userImage ? (
+                  <img
+                    src={userImage}
+                    alt={session.user.name || "User profile"}
+                    onError={() => setFailedImage(candidateImage)}
+                    className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-amber-400/60"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-extrabold text-amber-800">
+                    {getUserInitial(session.user.name)}
+                  </span>
+                )}
                 <span className="max-w-[120px] truncate font-bold">
                   {session.user.name}
                 </span>
@@ -165,10 +230,19 @@ export default function NavBar() {
             ) : session?.user ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-2.5 rounded-lg bg-slate-50 px-3 py-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-amber-700 font-bold">
-                    {session.user.name?.charAt(0).toUpperCase() || "U"}
-                  </div>
-                  <div>
+                  {userImage ? (
+                    <img
+                      src={userImage}
+                      alt={session.user.name || "User profile"}
+                      onError={() => setFailedImage(candidateImage)}
+                      className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-amber-400/60"
+                    />
+                  ) : (
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 font-bold text-amber-700">
+                      {getUserInitial(session.user.name)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-900">
                       {session.user.name}
                     </p>

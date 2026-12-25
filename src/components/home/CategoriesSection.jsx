@@ -125,7 +125,7 @@ export default function CategoriesSection() {
           </h2>
           <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
             Find specialized tools and machinery across high-demand categories
-            tailored to your project timeline[cite: 32, 34].
+            tailored to your project timeline.
           </p>
         </motion.div>
 

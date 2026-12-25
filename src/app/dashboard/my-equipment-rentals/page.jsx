@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/lib/auth-client";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   ClipboardList,
   Search,
@@ -16,54 +17,6 @@ import {
   XCircle,
   AlertCircle,
 } from "lucide-react";
-
-const SAMPLE_OWNER_RENTALS = [
-  {
-    _id: "ord-201",
-    customerName: "Tanvir Ahmed",
-    customerEmail: "tanvir.eng@example.com",
-    contactNumber: "+880 1711-556677",
-    equipmentName: "Bosch Heavy Duty Rotary Hammer",
-    category: "Construction Equipment",
-    startDate: "2026-11-10",
-    endDate: "2026-11-13",
-    durationLabel: "4 Days",
-    requiredQuantity: 2,
-    bookingAmount: 14400,
-    paymentStatus: "Paid",
-    bookingStatus: "Completed",
-  },
-  {
-    _id: "ord-202",
-    customerName: "Rafiqul Islam",
-    customerEmail: "rafiq.build@example.com",
-    contactNumber: "+880 1819-443322",
-    equipmentName: "Concrete Mixer Drum Machine",
-    category: "Construction Equipment",
-    startDate: "2026-11-23",
-    endDate: "2026-11-26",
-    durationLabel: "4 Days",
-    requiredQuantity: 1,
-    bookingAmount: 12400,
-    paymentStatus: "Paid",
-    bookingStatus: "Confirmed",
-  },
-  {
-    _id: "ord-203",
-    customerName: "Nadia Chowdhury",
-    customerEmail: "nadia.event@example.com",
-    contactNumber: "+880 1912-887766",
-    equipmentName: "Portable 10kVA Silent Generator",
-    category: "Electronics",
-    startDate: "2026-11-28",
-    endDate: "2026-12-27",
-    durationLabel: "1 Month",
-    requiredQuantity: 1,
-    bookingAmount: 52000,
-    paymentStatus: "Pending",
-    bookingStatus: "Pending",
-  },
-];
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -163,6 +116,7 @@ export default function MyEquipmentRentalsPage() {
             session.user.email
           )}`,
           {
+            headers: await getAuthHeaders(),
             credentials: "include",
             cache: "no-store",
           }
@@ -178,7 +132,8 @@ export default function MyEquipmentRentalsPage() {
         }
       } catch {
         if (active) {
-          setRentals(SAMPLE_OWNER_RENTALS);
+          setRentals([]);
+          showToast("error", "Could not load rentals. Please try again.");
         }
       } finally {
         if (active) {
@@ -202,15 +157,14 @@ export default function MyEquipmentRentalsPage() {
     try {
       const res = await fetch(`${baseUrl}/api/bookings/${rentalId}/status`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({ bookingStatus: nextStatus }),
       });
 
       if (!res.ok) {
-        throw new Error("Status update failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Status update failed");
       }
 
       setRentals((prev) =>
@@ -219,13 +173,8 @@ export default function MyEquipmentRentalsPage() {
         )
       );
       showToast("success", `Booking status updated to ${nextStatus}.`);
-    } catch {
-      setRentals((prev) =>
-        prev.map((r) =>
-          (r._id || r.id) === rentalId ? { ...r, bookingStatus: nextStatus } : r
-        )
-      );
-      showToast("success", `Booking status updated to ${nextStatus}.`);
+    } catch (err) {
+      showToast("error", err?.message || "Status update failed.");
     } finally {
       setUpdatingId(null);
     }
@@ -262,7 +211,7 @@ export default function MyEquipmentRentalsPage() {
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           View customer rental bookings on your equipment, check rental
-          durations, quantities, amounts, and payment statuses[cite: 94].
+          durations, quantities, amounts, and payment statuses.
         </p>
       </div>
 
@@ -334,7 +283,7 @@ export default function MyEquipmentRentalsPage() {
               No rental bookings found
             </h2>
             <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
-              No customer bookings match your current search or status filter[cite: 94].
+              No customer bookings match your current search or status filter.
             </p>
           </div>
         ) : (

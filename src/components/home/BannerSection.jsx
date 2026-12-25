@@ -66,7 +66,7 @@ export default function BannerSection() {
               From construction tools and photography gear to vehicles,
               agriculture machinery, electronics, and event setups—browse verified
               listings, book for flexible durations, and pay securely online in
-              one transparent platform[cite: 2, 4].
+              one transparent platform.
             </motion.p>
 
             {/* Primary & Secondary Action Buttons */}

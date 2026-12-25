@@ -97,7 +97,7 @@ export default function WhyChooseUs() {
           </h2>
           <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
             Built to connect equipment owners and renters through a transparent,
-            reliable, and hassle-free marketplace[cite: 47, 49].
+            reliable, and hassle-free marketplace.
           </p>
         </motion.div>
 
@@ -161,7 +161,7 @@ export default function WhyChooseUs() {
             </p>
             <p className="text-sm text-slate-600">
               Start browsing approved listings or register to manage rentals and
-              bookings[cite: 48, 49, 51].
+              bookings.
             </p>
           </div>
           <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row">

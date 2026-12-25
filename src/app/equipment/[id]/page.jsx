@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useSession } from "@/lib/auth-client";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
+import { useUserRole } from "@/lib/useUserRole";
+import { signOut } from "@/lib/auth-client";
 import {
   ArrowLeft,
   Heart,
@@ -21,55 +23,6 @@ import {
   CreditCard,
   Package,
 } from "lucide-react";
-
-const FALLBACK_EQUIPMENT_MAP = {
-  "eq-1": {
-    _id: "eq-1",
-    name: "Bosch Heavy Duty Rotary Hammer",
-    description:
-      "Industrial-grade SDS-Plus rotary hammer designed for heavy concrete drilling, chiseling, and renovation tasks. Comes with auxiliary handle, depth gauge, and carrying case.",
-    category: "Construction Equipment",
-    rentalPrice: 1800,
-    rentalType: "Daily",
-    location: "Gazipur, Dhaka",
-    availableQuantity: 4,
-    brand: "Bosch",
-    model: "GBH 2-26 DRE",
-    condition: "Excellent",
-    image:
-      "https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=1200&q=80",
-    owner: {
-      name: "Apex Heavy Rentals",
-      email: "owner.apex@equiprent.com",
-      phone: "+880 1711-223344",
-    },
-    termsAndConditions:
-      "1. Renter must return the equipment clean and in working condition.\n2. Valid NID copy required upon delivery or pickup.\n3. Late returns incur an additional daily charge.\n4. Physical damage caused by misuse is the renter's responsibility.",
-  },
-  "eq-2": {
-    _id: "eq-2",
-    name: "Sony FX3 Cinema Camera Kit",
-    description:
-      "Full-frame cinema line camera package with XLR top handle, two high-capacity batteries, dual charger, and protective hard case—ready for commercial and documentary shoots.",
-    category: "Photography Equipment",
-    rentalPrice: 4500,
-    rentalType: "Daily",
-    location: "Banani, Dhaka",
-    availableQuantity: 2,
-    brand: "Sony",
-    model: "ILME-FX3",
-    condition: "Like New",
-    image:
-      "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1200&q=80",
-    owner: {
-      name: "LensCraft Media Hub",
-      email: "lenscraft@equiprent.com",
-      phone: "+880 1812-334455",
-    },
-    termsAndConditions:
-      "1. Sensor and lens mount must remain capped when not in use.\n2. Do not expose to rain or extreme dust without weather protection.\n3. Return all batteries, cables, and accessories included in the kit.",
-  },
-};
 
 function calculateRentalUnits(startDate, endDate, rentalType) {
   if (!startDate || !endDate) return 0;
@@ -89,18 +42,21 @@ function calculateRentalUnits(startDate, endDate, rentalType) {
   return totalDays;
 }
 
-export default async function EquipmentDetailsPage() {
+export default function EquipmentDetailsPage() {
   const params = useParams();
   const router = useRouter();
-  const { data: session, isPending } = useSession();
+  const { session, isPending, role, loadingRole, isSuspended } = useUserRole();
   const equipmentId = params?.id;
+  const isCustomer = role === "Customer";
 
   const [equipment, setEquipment] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [feedback, setFeedback] = useState(null);
 
   // Favorites state
   const [isFavorited, setIsFavorited] = useState(false);
+  const [favoriteId, setFavoriteId] = useState(null);
   const [favLoading, setFavLoading] = useState(false);
 
   // Booking modal state
@@ -123,6 +79,30 @@ export default async function EquipmentDetailsPage() {
     }
   }, [isPending, session, equipmentId, router]);
 
+  // Sign out and redirect accounts that were suspended mid-session.
+  useEffect(() => {
+    if (!isSuspended) return undefined;
+
+    let active = true;
+    async function handleSuspendedAccount() {
+      try {
+        await signOut();
+      } catch {
+        // Session may already be revoked.
+      }
+      if (!active) return;
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("userRole");
+      }
+      router.replace("/sign-in?error=suspended");
+    }
+
+    handleSuspendedAccount();
+    return () => {
+      active = false;
+    };
+  }, [isSuspended, router]);
+
   // Fetch Equipment Details
   useEffect(() => {
     if (!equipmentId || isPending || !session?.user) return;
@@ -132,23 +112,28 @@ export default async function EquipmentDetailsPage() {
 
     async function loadDetails() {
       setLoading(true);
+      setLoadError("");
       try {
         const res = await fetch(`${baseUrl}/api/equipment/${equipmentId}`, {
+          headers: await getAuthHeaders(),
           credentials: "include",
           cache: "no-store",
         });
-        if (!res.ok) throw new Error("Equipment not found");
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData?.message || "Equipment not found");
+        }
 
         const data = await res.json();
         const item = data?.data || data?.equipment || data;
+        if (!item || !item.name) throw new Error("Equipment not found");
         if (active) {
           setEquipment(item);
         }
-      } catch {
-        const fallback =
-          FALLBACK_EQUIPMENT_MAP[equipmentId] || FALLBACK_EQUIPMENT_MAP["eq-1"];
+      } catch (err) {
         if (active) {
-          setEquipment({ ...fallback, _id: equipmentId });
+          setEquipment(null);
+          setLoadError(err?.message || "Equipment not found");
         }
       } finally {
         if (active) {
@@ -157,22 +142,46 @@ export default async function EquipmentDetailsPage() {
       }
     }
 
+    async function loadFavoriteStatus() {
+      if (loadingRole || role !== "Customer") {
+        if (active) {
+          setIsFavorited(false);
+          setFavoriteId(null);
+        }
+        return;
+      }
+      try {
+        const res = await fetch(
+          `${baseUrl}/api/favorites?email=${encodeURIComponent(
+            session.user.email || ""
+          )}`,
+          {
+            headers: await getAuthHeaders(),
+            credentials: "include",
+            cache: "no-store",
+          }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : data?.data || [];
+        const match = list.find(
+          (fav) => String(fav.equipmentId) === String(equipmentId)
+        );
+        if (active && match) {
+          setIsFavorited(true);
+          setFavoriteId(match._id || match.id || null);
+        }
+      } catch {
+        // Ignore favorites lookup failure; the page still works.
+      }
+    }
+
     loadDetails();
+    loadFavoriteStatus();
     return () => {
       active = false;
     };
-  }, [equipmentId, isPending, session]);
-  
-  // const jwtToken=await auth.api.getToken({
-  //   headers: await headers(),
-  // })
-  // const { data, error } = await authClient.token()
-  // console.log(data?.token)
-  // const res = await fetch(`http://localhost:5000/`, {
-  //   headers: {
-  //     authorization: jwtToken?.token
-  //   }
-  // })
+  }, [equipmentId, isPending, session, role, loadingRole]);
 
   const billingUnits = useMemo(() => {
     return calculateRentalUnits(
@@ -196,25 +205,41 @@ export default async function EquipmentDetailsPage() {
   };
 
   const handleAddToFavorites = async () => {
-    if (!equipment || favLoading) return;
+    if (!equipment || favLoading || !isCustomer) return;
     setFavLoading(true);
     const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
+    const targetId = favoriteId || equipment._id || equipmentId;
 
     try {
+      if (isFavorited) {
+        const res = await fetch(`${baseUrl}/api/favorites/${targetId}`, {
+          method: "DELETE",
+          headers: await getAuthHeaders(),
+          credentials: "include",
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData?.message || "Could not remove favorite");
+        }
+        setIsFavorited(false);
+        setFavoriteId(null);
+        showToast("success", "Removed from your favorites list.");
+        return;
+      }
+
       const res = await fetch(`${baseUrl}/api/favorites`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({
           equipmentId: equipment._id || equipmentId,
           equipmentName: equipment.name,
           category: equipment.category,
+          location: equipment.location,
           rentalPrice: equipment.rentalPrice,
           rentalType: equipment.rentalType,
+          availableQuantity: equipment.availableQuantity,
           image: equipment.image,
-          userEmail: session?.user?.email,
         }),
       });
 
@@ -223,12 +248,14 @@ export default async function EquipmentDetailsPage() {
         throw new Error(errData?.message || "Could not save favorite");
       }
 
+      const data = await res.json().catch(() => ({}));
+      setFavoriteId(data?.data?._id || null);
       setIsFavorited(true);
       showToast("success", "Added to your favorites list!");
     } catch (err) {
       showToast(
         "error",
-        err.message || "Failed to save favorite. Check backend connection."
+        err.message || "Failed to update favorites. Please try again."
       );
     } finally {
       setFavLoading(false);
@@ -238,6 +265,11 @@ export default async function EquipmentDetailsPage() {
   const handleBookingConfirm = async (e) => {
     e.preventDefault();
     setBookingError("");
+
+    if (!isCustomer) {
+      setBookingError("Only Customer accounts can book equipment.");
+      return;
+    }
 
     const available = Number(equipment?.availableQuantity ?? 0);
     const qty = Number(requiredQuantity);
@@ -281,14 +313,13 @@ export default async function EquipmentDetailsPage() {
       additionalNotes: additionalNotes.trim(),
       totalAmount,
       rentalType: equipment.rentalType || "Daily",
+      clientTotal: totalAmount,
     };
 
     try {
       const res = await fetch(`${baseUrl}/api/payments/create-checkout-session`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(bookingPayload),
       });
@@ -300,12 +331,25 @@ export default async function EquipmentDetailsPage() {
 
       const data = await res.json();
       if (data?.url) {
+        try {
+          sessionStorage.setItem(
+            "pending_rental_booking",
+            JSON.stringify({
+              ...bookingPayload,
+              equipmentName: equipment.name,
+              category: equipment.category,
+              ownerName: equipment.owner?.name || equipment.ownerName || "",
+              totalAmount: data.totalAmount ?? totalAmount,
+              billingUnits: data.billingUnits ?? billingUnits,
+              durationLabel: data.durationLabel || "",
+              bookingId: data.bookingId || "",
+              sessionId: data.sessionId || "",
+            })
+          );
+        } catch {
+          // sessionStorage is only used for displaying summary on the payment pages.
+        }
         window.location.href = data.url;
-        return;
-      }
-
-      if (data?.bookingId) {
-        router.push(`/payment/${data.bookingId}`);
         return;
       }
 
@@ -319,7 +363,7 @@ export default async function EquipmentDetailsPage() {
     }
   };
 
-  if (isPending || loading) {
+  if (isPending || loadingRole || loading) {
     return (
       <section className="min-h-screen bg-slate-50 py-14">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -337,8 +381,34 @@ export default async function EquipmentDetailsPage() {
     );
   }
 
-  if (!session?.user || !equipment) {
+  if (!session?.user) {
     return null;
+  }
+
+  if (!equipment) {
+    return (
+      <section className="flex min-h-[60vh] items-center justify-center bg-slate-50 px-4 py-14">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+            <AlertCircle className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-slate-900">
+            Equipment Not Found
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            {loadError ||
+              "The equipment you are looking for does not exist or is no longer available."}
+          </p>
+          <Link
+            href="/equipment"
+            className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Browse All Equipment</span>
+          </Link>
+        </div>
+      </section>
+    );
   }
 
   const availableQty = Number(equipment.availableQuantity ?? 0);
@@ -490,43 +560,55 @@ export default async function EquipmentDetailsPage() {
               </div>
             )}
 
-            {/* Action Buttons: Book Now + Add to Favorites */}
+            {/* Action Buttons: Customer-only booking and favorites */}
             <div className="mt-auto pt-6">
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <button
-                  type="button"
-                  disabled={!isAvailable}
-                  onClick={() => setIsModalOpen(true)}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-bold text-slate-950 shadow-sm transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 cursor-pointer"
-                >
-                  <CalendarCheck className="h-4 w-4" />
-                  <span>{isAvailable ? "Book Now" : "Out of Stock"}</span>
-                </button>
+              {isCustomer ? (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="button"
+                    disabled={!isAvailable}
+                    onClick={() => setIsModalOpen(true)}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-bold text-slate-950 shadow-sm transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 cursor-pointer"
+                  >
+                    <CalendarCheck className="h-4 w-4" />
+                    <span>{isAvailable ? "Book Now" : "Out of Stock"}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={favLoading || isFavorited}
-                  onClick={handleAddToFavorites}
-                  className={`inline-flex items-center justify-center gap-2 rounded-xl border px-5 py-3.5 text-sm font-bold transition cursor-pointer ${
-                    isFavorited
-                      ? "border-rose-200 bg-rose-50 text-rose-700"
-                      : "border-slate-300 bg-white text-slate-800 hover:border-rose-300 hover:bg-rose-50/50 hover:text-rose-700"
-                  }`}
-                >
-                  <Heart
-                    className={`h-4 w-4 ${
-                      isFavorited ? "fill-rose-600 text-rose-600" : ""
+                  <button
+                    type="button"
+                    disabled={favLoading}
+                    onClick={handleAddToFavorites}
+                    className={`inline-flex items-center justify-center gap-2 rounded-xl border px-5 py-3.5 text-sm font-bold transition cursor-pointer ${
+                      isFavorited
+                        ? "border-rose-200 bg-rose-50 text-rose-700"
+                        : "border-slate-300 bg-white text-slate-800 hover:border-rose-300 hover:bg-rose-50/50 hover:text-rose-700"
                     }`}
-                  />
-                  <span>
-                    {favLoading
-                      ? "Saving..."
-                      : isFavorited
-                      ? "Saved to Favorites"
-                      : "Add to Favorites"}
-                  </span>
-                </button>
-              </div>
+                  >
+                    <Heart
+                      className={`h-4 w-4 ${
+                        isFavorited ? "fill-rose-600 text-rose-600" : ""
+                      }`}
+                    />
+                    <span>
+                      {favLoading
+                        ? "Saving..."
+                        : isFavorited
+                        ? "Remove from Favorites"
+                        : "Add to Favorites"}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900">
+                  <p className="font-bold">
+                    Booking and favorites are available to Customers only
+                  </p>
+                  <p className="mt-1 text-xs font-medium text-amber-800">
+                    You are signed in as {role}. Use your {role} dashboard to
+                    manage your work on the platform.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -585,7 +667,7 @@ export default async function EquipmentDetailsPage() {
       </div>
 
       {/* Booking Modal */}
-      {isModalOpen && (
+      {isModalOpen && isCustomer && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
           role="dialog"

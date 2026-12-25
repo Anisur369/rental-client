@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   CheckSquare,
   Search,
@@ -28,65 +29,6 @@ const CATEGORIES = [
 const RENTAL_TYPES = ["Daily", "Weekly", "Monthly"];
 
 const STATUSES = ["Pending", "Approved", "Rejected"];
-
-const SAMPLE_ALL_EQUIPMENT = [
-  {
-    _id: "adm-eq-1",
-    name: "Bosch Heavy Duty Rotary Hammer",
-    category: "Construction Equipment",
-    location: "Gazipur, Dhaka",
-    rentalPrice: 1800,
-    rentalType: "Daily",
-    availableQuantity: 4,
-    ownerName: "Mahmudul Hasan",
-    ownerEmail: "mahmud.owner@equiprent.com",
-    status: "Approved",
-    image:
-      "https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    _id: "adm-eq-2",
-    name: "Sony FX3 Cinema Camera Kit",
-    category: "Photography Equipment",
-    location: "Banani, Dhaka",
-    rentalPrice: 4500,
-    rentalType: "Daily",
-    availableQuantity: 2,
-    ownerName: "Nusrat Jahan",
-    ownerEmail: "nusrat.media@equiprent.com",
-    status: "Pending",
-    image:
-      "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    _id: "adm-eq-3",
-    name: "Mini Power Tiller Cultivator",
-    category: "Agriculture Equipment",
-    location: "Sadar, Gazipur",
-    rentalPrice: 2400,
-    rentalType: "Daily",
-    availableQuantity: 5,
-    ownerName: "Mahmudul Hasan",
-    ownerEmail: "mahmud.owner@equiprent.com",
-    status: "Pending",
-    image:
-      "https://images.unsplash.com/photo-1625246333195-78d9c38ad449?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    _id: "adm-eq-4",
-    name: "Portable 10kVA Silent Generator",
-    category: "Electronics",
-    location: "Mirpur, Dhaka",
-    rentalPrice: 52000,
-    rentalType: "Monthly",
-    availableQuantity: 1,
-    ownerName: "Nusrat Jahan",
-    ownerEmail: "nusrat.media@equiprent.com",
-    status: "Rejected",
-    image:
-      "https://images.unsplash.com/photo-1581092334651-ddf26d9a09d0?auto=format&fit=crop&w=400&q=80",
-  },
-];
 
 function getStatusBadge(status) {
   const normalized = String(status || "Pending").toLowerCase();
@@ -148,6 +90,7 @@ export default function AdminAllEquipmentPage() {
       setLoading(true);
       try {
         const res = await fetch(`${baseUrl}/api/equipment/admin/all`, {
+          headers: await getAuthHeaders(),
           credentials: "include",
           cache: "no-store",
         });
@@ -162,7 +105,8 @@ export default function AdminAllEquipmentPage() {
         }
       } catch {
         if (active) {
-          setItems(SAMPLE_ALL_EQUIPMENT);
+          setItems([]);
+          showToast("error", "Could not load equipment. Please try again.");
         }
       } finally {
         if (active) {
@@ -185,15 +129,14 @@ export default function AdminAllEquipmentPage() {
     try {
       const res = await fetch(`${baseUrl}/api/equipment/${itemId}/status`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({ status: nextStatus }),
       });
 
       if (!res.ok) {
-        throw new Error("Failed to update status");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Failed to update status");
       }
 
       setItems((prev) =>
@@ -202,13 +145,8 @@ export default function AdminAllEquipmentPage() {
         )
       );
       showToast("success", `Equipment marked as ${nextStatus}.`);
-    } catch {
-      setItems((prev) =>
-        prev.map((eq) =>
-          (eq._id || eq.id) === itemId ? { ...eq, status: nextStatus } : eq
-        )
-      );
-      showToast("success", `Equipment marked as ${nextStatus}.`);
+    } catch (err) {
+      showToast("error", err?.message || "Failed to update status.");
     } finally {
       setActionId(null);
     }
@@ -254,15 +192,14 @@ export default function AdminAllEquipmentPage() {
     try {
       const res = await fetch(`${baseUrl}/api/equipment/${id}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(updatedPayload),
       });
 
       if (!res.ok) {
-        throw new Error("Update failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Update failed");
       }
 
       setItems((prev) =>
@@ -272,14 +209,8 @@ export default function AdminAllEquipmentPage() {
       );
       setEditingItem(null);
       showToast("success", "Equipment updated successfully.");
-    } catch {
-      setItems((prev) =>
-        prev.map((eq) =>
-          (eq._id || eq.id) === id ? { ...eq, ...updatedPayload } : eq
-        )
-      );
-      setEditingItem(null);
-      showToast("success", "Equipment updated successfully.");
+    } catch (err) {
+      showToast("error", err?.message || "Update failed.");
     } finally {
       setSavingEdit(false);
     }
@@ -301,16 +232,17 @@ export default function AdminAllEquipmentPage() {
     try {
       const res = await fetch(`${baseUrl}/api/equipment/${id}`, {
         method: "DELETE",
+        headers: await getAuthHeaders(),
         credentials: "include",
       });
       if (!res.ok) {
-        throw new Error("Delete failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Delete failed");
       }
       setItems((prev) => prev.filter((eq) => (eq._id || eq.id) !== id));
       showToast("success", "Equipment deleted successfully.");
-    } catch {
-      setItems((prev) => prev.filter((eq) => (eq._id || eq.id) !== id));
-      showToast("success", "Equipment deleted successfully.");
+    } catch (err) {
+      showToast("error", err?.message || "Delete failed.");
     } finally {
       setActionId(null);
     }
@@ -323,7 +255,10 @@ export default function AdminAllEquipmentPage() {
         !q ||
         item.name?.toLowerCase().includes(q) ||
         item.category?.toLowerCase().includes(q) ||
+        item.owner?.name?.toLowerCase().includes(q) ||
         item.ownerName?.toLowerCase().includes(q) ||
+        item.owner?.email?.toLowerCase().includes(q) ||
+        item.ownerEmail?.toLowerCase().includes(q) ||
         item.location?.toLowerCase().includes(q);
 
       const matchesStatus =
@@ -349,7 +284,7 @@ export default function AdminAllEquipmentPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Review submitted equipment, approve or reject pending listings,
-            update details, or delete items[cite: 61].
+            update details, or delete items.
           </p>
         </div>
 
@@ -474,8 +409,13 @@ export default function AdminAllEquipmentPage() {
 
                       <td className="px-5 py-4 text-slate-600">
                         <p className="font-semibold text-slate-800">
-                          {item.ownerName || "Owner"}
+                          {item.owner?.name || item.ownerName || "Owner"}
                         </p>
+                        {(item.owner?.email || item.ownerEmail) && (
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {item.owner?.email || item.ownerEmail}
+                          </p>
+                        )}
                         <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500">
                           <MapPin className="h-3.5 w-3.5 text-slate-400" />
                           <span>{item.location || "Dhaka, BD"}</span>
@@ -568,7 +508,7 @@ export default function AdminAllEquipmentPage() {
                   Update Equipment
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Modify listing details or approval status[cite: 61]
+                  Modify listing details or approval status
                 </p>
               </div>
               <button

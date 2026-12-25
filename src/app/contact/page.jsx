@@ -91,15 +91,10 @@ export default function ContactPage() {
       setSubject("");
       setMessage("");
     } catch {
-      // Allow graceful confirmation if backend contact route isn't set up yet
       setFeedback({
-        type: "success",
-        text: "Your inquiry has been noted. Our support team will follow up soon.",
+        type: "error",
+        text: "Could not send your message right now. Please try again.",
       });
-      setName("");
-      setEmail("");
-      setSubject("");
-      setMessage("");
     } finally {
       setSubmitting(false);
     }

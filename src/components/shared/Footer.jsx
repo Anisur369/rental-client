@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { Wrench, Mail, Phone, MapPin, ArrowUpRight } from "lucide-react";
 
@@ -74,11 +74,7 @@ function YouTubeIcon({ className = "h-4 w-4" }) {
 }
 
 function Footer() {
-  const [currentYear, setCurrentYear] = useState(2026);
-
-  useEffect(() => {
-    setCurrentYear(new Date().getFullYear());
-  }, []);
+  const currentYear = new Date().getFullYear();
 
   return (
     <footer className="border-t border-slate-800 bg-slate-950 text-slate-300">

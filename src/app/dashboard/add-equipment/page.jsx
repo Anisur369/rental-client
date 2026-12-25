@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   PackagePlus,
   UploadCloud,
@@ -54,12 +55,15 @@ export default function AddEquipmentPage() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  useEffect(() => {
-    if (!isPending && session?.user) {
-      setOwnerName((prev) => prev || session.user.name || "");
-      setOwnerEmail((prev) => prev || session.user.email || "");
-    }
-  }, [isPending, session]);
+  const sessionEmail = session?.user?.email || "";
+  const sessionKey = session?.user ? `${session.user.id || ""}|${sessionEmail}` : "";
+  const [syncedSessionKey, setSyncedSessionKey] = useState("");
+
+  if (!isPending && sessionKey && sessionKey !== syncedSessionKey) {
+    setSyncedSessionKey(sessionKey);
+    setOwnerName((prev) => prev || session?.user?.name || "");
+    setOwnerEmail((prev) => prev || sessionEmail);
+  }
 
   const handleImgbbUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -184,9 +188,7 @@ export default function AddEquipmentPage() {
     try {
       const res = await fetch(`${baseUrl}/api/equipment`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(payload),
       });
@@ -560,7 +562,7 @@ export default function AddEquipmentPage() {
             <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">
               Pending
             </span>{" "}
-            upon submission[cite: 93].
+            upon submission.
           </p>
 
           <button

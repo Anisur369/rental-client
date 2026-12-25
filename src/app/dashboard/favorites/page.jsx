@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   Heart,
   Trash2,
@@ -13,45 +14,6 @@ import {
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
-
-const SAMPLE_FAVORITES = [
-  {
-    _id: "fav-1",
-    equipmentId: "eq-1",
-    equipmentName: "Bosch Heavy Duty Rotary Hammer",
-    category: "Construction Equipment",
-    location: "Gazipur, Dhaka",
-    rentalPrice: 1800,
-    rentalType: "Daily",
-    availableQuantity: 4,
-    image:
-      "https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    _id: "fav-2",
-    equipmentId: "eq-2",
-    equipmentName: "Sony FX3 Cinema Camera Kit",
-    category: "Photography Equipment",
-    location: "Banani, Dhaka",
-    rentalPrice: 4500,
-    rentalType: "Daily",
-    availableQuantity: 2,
-    image:
-      "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    _id: "fav-3",
-    equipmentId: "eq-5",
-    equipmentName: "Portable 10kVA Silent Generator",
-    category: "Electronics",
-    location: "Mirpur, Dhaka",
-    rentalPrice: 52000,
-    rentalType: "Monthly",
-    availableQuantity: 0,
-    image:
-      "https://images.unsplash.com/photo-1581092334651-ddf26d9a09d0?auto=format&fit=crop&w=400&q=80",
-  },
-];
 
 export default function FavoritesPage() {
   const { data: session, isPending } = useSession();
@@ -82,6 +44,7 @@ export default function FavoritesPage() {
             session.user.email
           )}`,
           {
+            headers: await getAuthHeaders(),
             credentials: "include",
             cache: "no-store",
           }
@@ -97,7 +60,8 @@ export default function FavoritesPage() {
         }
       } catch {
         if (active) {
-          setFavorites(SAMPLE_FAVORITES);
+          setFavorites([]);
+          showToast("error", "Could not load your favorites. Please try again.");
         }
       } finally {
         if (active) {
@@ -122,11 +86,13 @@ export default function FavoritesPage() {
     try {
       const res = await fetch(`${baseUrl}/api/favorites/${favId}`, {
         method: "DELETE",
+        headers: await getAuthHeaders(),
         credentials: "include",
       });
 
       if (!res.ok) {
-        throw new Error("Could not remove from favorites");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Could not remove from favorites");
       }
 
       setFavorites((prev) =>
@@ -135,14 +101,11 @@ export default function FavoritesPage() {
         )
       );
       showToast("success", "Removed from your favorites list.");
-    } catch {
-      // Optimistically remove from UI if backend endpoint isn't live yet
-      setFavorites((prev) =>
-        prev.filter(
-          (item) => (item._id || item.id || item.equipmentId) !== favId
-        )
+    } catch (err) {
+      showToast(
+        "error",
+        err?.message || "Could not remove from favorites. Please try again."
       );
-      showToast("success", "Removed from your favorites list.");
     } finally {
       setRemovingId(null);
     }
@@ -171,7 +134,7 @@ export default function FavoritesPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Quickly access equipment you bookmarked or remove items you no longer
-            need[cite: 150, 152].
+            need.
           </p>
         </div>
 
@@ -236,7 +199,7 @@ export default function FavoritesPage() {
             </h2>
             <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
               Browse equipment listings and click &ldquo;Add to Favorites&rdquo;
-              to save items here[cite: 150].
+              to save items here.
             </p>
             <Link
               href="/equipment"

@@ -14,81 +14,6 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-const FALLBACK_EQUIPMENT = [
-  {
-    _id: "eq-1",
-    name: "Bosch Heavy Duty Rotary Hammer",
-    category: "Construction Equipment",
-    rentalPrice: 1800,
-    rentalType: "Daily",
-    location: "Gazipur, Dhaka",
-    availableQuantity: 4,
-    status: "Approved",
-    image:
-      "https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=1000&q=80",
-  },
-  {
-    _id: "eq-2",
-    name: "Sony FX3 Cinema Camera Kit",
-    category: "Photography Equipment",
-    rentalPrice: 4500,
-    rentalType: "Daily",
-    location: "Banani, Dhaka",
-    availableQuantity: 2,
-    status: "Approved",
-    image:
-      "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1000&q=80",
-  },
-  {
-    _id: "eq-3",
-    name: "Compact Pickup Cargo Van",
-    category: "Vehicles & Transportation",
-    rentalPrice: 3200,
-    rentalType: "Daily",
-    location: "Uttara, Dhaka",
-    availableQuantity: 3,
-    status: "Approved",
-    image:
-      "https://images.unsplash.com/photo-1519003722824-194d4455a60c?auto=format&fit=crop&w=1000&q=80",
-  },
-  {
-    _id: "eq-4",
-    name: "Mini Power Tiller Cultivator",
-    category: "Agriculture Equipment",
-    rentalPrice: 2400,
-    rentalType: "Daily",
-    location: "Sadar, Gazipur",
-    availableQuantity: 5,
-    status: "Approved",
-    image:
-      "https://images.unsplash.com/photo-1625246333195-78d9c38ad449?auto=format&fit=crop&w=1000&q=80",
-  },
-  {
-    _id: "eq-5",
-    name: "Portable 10kVA Silent Generator",
-    category: "Electronics",
-    rentalPrice: 2800,
-    rentalType: "Daily",
-    location: "Mirpur, Dhaka",
-    availableQuantity: 2,
-    status: "Approved",
-    image:
-      "https://images.unsplash.com/photo-1581092334651-ddf26d9a09d0?auto=format&fit=crop&w=1000&q=80",
-  },
-  {
-    _id: "eq-6",
-    name: "Pro Line Array PA Sound System",
-    category: "Event Equipment",
-    rentalPrice: 6500,
-    rentalType: "Daily",
-    location: "Dhanmondi, Dhaka",
-    availableQuantity: 0,
-    status: "Approved",
-    image:
-      "https://images.unsplash.com/photo-1501281668745-f7f57925c3b4?auto=format&fit=crop&w=1000&q=80",
-  },
-];
-
 const containerVariants = {
   hidden: { opacity: 0 },
   visible: {
@@ -116,6 +41,8 @@ export default function FeaturedEquipment({ initialItems = null }) {
   const router = useRouter();
   const [equipmentList, setEquipmentList] = useState(initialItems || []);
   const [loading, setLoading] = useState(!initialItems);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (initialItems) return;
@@ -126,6 +53,7 @@ export default function FeaturedEquipment({ initialItems = null }) {
     async function fetchFeatured() {
       try {
         setLoading(true);
+        setLoadError("");
         const res = await fetch(`${baseUrl}/api/equipment/featured?limit=6`, {
           cache: "no-store",
         });
@@ -139,13 +67,14 @@ export default function FeaturedEquipment({ initialItems = null }) {
           .slice(0, 6);
 
         if (active) {
-          setEquipmentList(
-            approvedOnly.length > 0 ? approvedOnly : FALLBACK_EQUIPMENT
-          );
+          setEquipmentList(approvedOnly);
         }
       } catch {
         if (active) {
-          setEquipmentList(FALLBACK_EQUIPMENT);
+          setEquipmentList([]);
+          setLoadError(
+            "Could not load featured equipment from the server. Please try again."
+          );
         }
       } finally {
         if (active) {
@@ -158,7 +87,7 @@ export default function FeaturedEquipment({ initialItems = null }) {
     return () => {
       active = false;
     };
-  }, [initialItems]);
+  }, [initialItems, reloadKey]);
 
   const handleViewDetails = (id) => {
     const detailsPath = `/equipment/${id}`;
@@ -206,6 +135,22 @@ export default function FeaturedEquipment({ initialItems = null }) {
           </Link>
         </motion.div>
 
+        {loadError && (
+          <div className="mt-8 flex flex-col items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-semibold text-rose-800 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-800 cursor-pointer"
+            >
+              Try Again
+            </button>
+          </div>
+        )}
+
         {/* Loading Skeletons */}
         {loading ? (
           <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -222,6 +167,24 @@ export default function FeaturedEquipment({ initialItems = null }) {
                 </div>
               </div>
             ))}
+          </div>
+        ) : equipmentList.length === 0 ? (
+          <div className="mt-10 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-sm">
+            <h3 className="text-lg font-bold text-slate-900">
+              No featured equipment yet
+            </h3>
+            <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
+              {loadError
+                ? "Featured listings could not be loaded right now."
+                : "Approved equipment listings will appear here as soon as owners publish them."}
+            </p>
+            <Link
+              href="/equipment"
+              className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+            >
+              <span>Browse All Equipment</span>
+              <ArrowUpRight className="h-4 w-4" />
+            </Link>
           </div>
         ) : (
           /* 6 Approved Equipment Cards Grid */

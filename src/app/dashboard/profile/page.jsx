@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSession } from "@/lib/auth-client";
+import { updateUser, useSession } from "@/lib/auth-client";
 import {
   UserCircle,
   Mail,
@@ -29,15 +29,16 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
 
-  useEffect(() => {
-    if (isPending) return;
+  const userEmail = session?.user?.email || "";
+  const userKey = session?.user ? `${session.user.id || ""}|${userEmail}` : "";
+  const [syncedUserKey, setSyncedUserKey] = useState("");
 
-    const userEmail = session?.user?.email || "";
+  if (!isPending && userKey && userKey !== syncedUserKey) {
+    setSyncedUserKey(userKey);
     const fallbackRole =
       session?.user?.role ||
       (typeof window !== "undefined" && localStorage.getItem("userRole")) ||
       "Customer";
-
     const normalizedRole =
       String(fallbackRole).charAt(0).toUpperCase() +
       String(fallbackRole).slice(1).toLowerCase();
@@ -50,17 +51,15 @@ export default function ProfilePage() {
         ? normalizedRole
         : "Customer"
     );
+  }
 
-    if (!userEmail) {
-      setLoadingProfile(false);
-      return;
-    }
+  useEffect(() => {
+    if (isPending || !userEmail) return undefined;
 
     let active = true;
     const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
 
     async function fetchUserProfile() {
-      setLoadingProfile(true);
       try {
         const token = await getTokenFromClient();
         const headers = {
@@ -81,11 +80,9 @@ export default function ProfilePage() {
         const profileData = data?.data || data?.user || data;
 
         if (active && profileData) {
-          setName(profileData.name || session?.user?.name || "");
+          setName(profileData.name || "");
           setEmail(profileData.email || userEmail);
-          setImage(
-            profileData.image || profileData.photo || session?.user?.image || ""
-          );
+          setImage(profileData.image || profileData.photo || "");
           setPhone(profileData.phone || profileData.phoneNumber || "");
           setAddress(profileData.address || "");
 
@@ -111,7 +108,7 @@ export default function ProfilePage() {
     return () => {
       active = false;
     };
-  }, [isPending, session]);
+  }, [isPending, userEmail]);
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
@@ -148,7 +145,6 @@ export default function ProfilePage() {
         credentials: "include",
         body: JSON.stringify(updatedPayload),
       });
-      console.log(res);
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -162,6 +158,16 @@ export default function ProfilePage() {
         setImage(savedUser.image ?? updatedPayload.image);
         setPhone(savedUser.phone ?? updatedPayload.phone);
         setAddress(savedUser.address ?? updatedPayload.address);
+      }
+
+      // Keep the Better Auth session user in sync with the updated profile.
+      try {
+        await updateUser({
+          name: updatedPayload.name,
+          image: updatedPayload.image,
+        });
+      } catch {
+        // Profile was already saved on the server; ignore session refresh errors.
       }
 
       setStatusMessage({
@@ -180,7 +186,7 @@ export default function ProfilePage() {
     }
   };
 
-  if (isPending || loadingProfile) {
+  if (isPending || (Boolean(userEmail) && loadingProfile)) {
     return (
       <div className="space-y-6">
         <div className="h-28 w-full animate-pulse rounded-2xl bg-slate-200" />

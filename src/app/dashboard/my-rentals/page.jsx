@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   ShoppingBag,
   Calendar,
@@ -11,49 +12,20 @@ import {
   Clock,
   XCircle,
   Search,
+  AlertCircle,
   ChevronLeft,
   ChevronRight,
   ArrowUpRight,
 } from "lucide-react";
 
-const SAMPLE_RENTALS = [
-  {
-    _id: "rent-101",
-    equipmentId: "eq-1",
-    equipmentName: "Bosch Heavy Duty Rotary Hammer",
-    startDate: "2026-11-10",
-    endDate: "2026-11-13",
-    bookingDate: "2026-11-08",
-    requiredQuantity: 1,
-    totalAmount: 7200,
-    paymentStatus: "Paid",
-    bookingStatus: "Completed",
-  },
-  {
-    _id: "rent-102",
-    equipmentId: "eq-2",
-    equipmentName: "Sony FX3 Cinema Camera Kit",
-    startDate: "2026-11-22",
-    endDate: "2026-11-24",
-    bookingDate: "2026-11-19",
-    requiredQuantity: 1,
-    totalAmount: 13500,
-    paymentStatus: "Paid",
-    bookingStatus: "Confirmed",
-  },
-  {
-    _id: "rent-103",
-    equipmentId: "eq-4",
-    equipmentName: "Mini Power Tiller Cultivator",
-    startDate: "2026-11-26",
-    endDate: "2026-11-28",
-    bookingDate: "2026-11-20",
-    requiredQuantity: 1,
-    totalAmount: 7200,
-    paymentStatus: "Pending",
-    bookingStatus: "Pending",
-  },
-];
+function isPayableBooking(rental) {
+  const paymentStatus = String(rental?.paymentStatus || "").toLowerCase();
+  const bookingStatus = String(rental?.bookingStatus || "Pending").toLowerCase();
+  return (
+    bookingStatus === "pending" &&
+    !["paid", "succeeded"].includes(paymentStatus)
+  );
+}
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -81,6 +53,14 @@ function getPaymentBadge(status) {
       <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 ring-1 ring-rose-200">
         <XCircle className="h-3.5 w-3.5" />
         Failed
+      </span>
+    );
+  }
+  if (normalized === "cancelled" || normalized === "canceled") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 ring-1 ring-rose-200">
+        <XCircle className="h-3.5 w-3.5" />
+        Cancelled
       </span>
     );
   }
@@ -126,10 +106,76 @@ export default function MyRentalsPage() {
   const { data: session, isPending } = useSession();
   const [rentals, setRentals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [payError, setPayError] = useState("");
+  const [payingId, setPayingId] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [page, setPage] = useState(1);
   const pageSize = 6;
+
+  const handlePayNow = async (rental) => {
+    const bookingId = rental._id || rental.id;
+    if (!bookingId || payingId) return;
+
+    setPayError("");
+    setPayingId(bookingId);
+
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
+    try {
+      const res = await fetch(`${baseUrl}/api/payments/create-checkout-session`, {
+        method: "POST",
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
+        credentials: "include",
+        body: JSON.stringify({ bookingId }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data?.message || "Could not start payment for this booking."
+        );
+      }
+      if (!data?.url) {
+        throw new Error("Checkout URL was not returned by the server.");
+      }
+
+      try {
+        sessionStorage.setItem(
+          "pending_rental_booking",
+          JSON.stringify({
+            bookingId: data.bookingId || bookingId,
+            sessionId: data.sessionId || "",
+            equipmentId: rental.equipmentId,
+            equipmentName: rental.equipmentName,
+            ownerEmail: rental.ownerEmail || "",
+            ownerName: rental.ownerName || "",
+            customerName: rental.customerName || session?.user?.name || "",
+            customerEmail: rental.customerEmail || session?.user?.email || "",
+            startDate: rental.startDate,
+            endDate: rental.endDate,
+            requiredQuantity: rental.requiredQuantity || 1,
+            contactNumber: rental.contactNumber || "",
+            deliveryAddress: rental.deliveryAddress || "",
+            additionalNotes: rental.additionalNotes || "",
+            rentalType: rental.rentalType || "Daily",
+            totalAmount: data.totalAmount ?? rental.totalAmount ?? 0,
+            billingUnits: data.billingUnits ?? rental.billingUnits,
+            durationLabel: data.durationLabel || rental.durationLabel || "",
+          })
+        );
+      } catch {
+        // sessionStorage only improves the summary preview; the server has the booking.
+      }
+
+      window.location.assign(data.url);
+    } catch (err) {
+      setPayError(
+        err?.message || "Could not start payment. Please try again."
+      );
+      setPayingId(null);
+    }
+  };
 
   useEffect(() => {
     if (isPending || !session?.user?.email) return;
@@ -145,6 +191,7 @@ export default function MyRentalsPage() {
             session.user.email
           )}`,
           {
+            headers: await getAuthHeaders(),
             credentials: "include",
             cache: "no-store",
           }
@@ -160,7 +207,8 @@ export default function MyRentalsPage() {
         }
       } catch {
         if (active) {
-          setRentals(SAMPLE_RENTALS);
+          setRentals([]);
+          setLoadError("Could not load your rentals. Please try again.");
         }
       } finally {
         if (active) {
@@ -207,7 +255,7 @@ export default function MyRentalsPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Track all your equipment rental bookings, rental dates, payment
-            status, and booking progress[cite: 151, 152].
+            status, and booking progress.
           </p>
         </div>
 
@@ -219,6 +267,19 @@ export default function MyRentalsPage() {
           <ArrowUpRight className="h-4 w-4" />
         </Link>
       </div>
+
+      {loadError && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+          {loadError}
+        </div>
+      )}
+
+      {payError && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{payError}</span>
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
@@ -298,6 +359,7 @@ export default function MyRentalsPage() {
                   <th className="px-5 py-3.5">Total Amount</th>
                   <th className="px-5 py-3.5">Payment Status</th>
                   <th className="px-5 py-3.5">Booking Status</th>
+                  <th className="px-5 py-3.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -347,6 +409,32 @@ export default function MyRentalsPage() {
                       </td>
                       <td className="whitespace-nowrap px-5 py-4">
                         {getBookingBadge(rental.bookingStatus)}
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-4 text-right">
+                        {isPayableBooking(rental) ? (
+                          <button
+                            type="button"
+                            disabled={Boolean(payingId)}
+                            onClick={() => handlePayNow(rental)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                          >
+                            {payingId === id ? (
+                              <>
+                                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" />
+                                <span>Starting...</span>
+                              </>
+                            ) : (
+                              <>
+                                <CreditCard className="h-3.5 w-3.5" />
+                                <span>Pay Now</span>
+                              </>
+                            )}
+                          </button>
+                        ) : (
+                          <span className="text-xs font-medium text-slate-400">
+                            —
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

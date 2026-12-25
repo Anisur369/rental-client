@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   Boxes,
   Plus,
@@ -29,39 +30,6 @@ const CATEGORIES = [
 ];
 
 const RENTAL_TYPES = ["Daily", "Weekly", "Monthly"];
-
-const SAMPLE_OWNER_EQUIPMENT = [
-  {
-    _id: "own-eq-1",
-    name: "Bosch Heavy Duty Rotary Hammer",
-    category: "Construction Equipment",
-    rentalPrice: 1800,
-    rentalType: "Daily",
-    availableQuantity: 4,
-    location: "Gazipur, Dhaka",
-    status: "Approved",
-  },
-  {
-    _id: "own-eq-2",
-    name: "Concrete Mixer Drum Machine",
-    category: "Construction Equipment",
-    rentalPrice: 3100,
-    rentalType: "Daily",
-    availableQuantity: 2,
-    location: "Gazipur, Dhaka",
-    status: "Pending",
-  },
-  {
-    _id: "own-eq-3",
-    name: "Portable 10kVA Silent Generator",
-    category: "Electronics",
-    rentalPrice: 52000,
-    rentalType: "Monthly",
-    availableQuantity: 1,
-    location: "Gazipur, Dhaka",
-    status: "Rejected",
-  },
-];
 
 function getStatusBadge(status) {
   const normalized = String(status || "Pending").toLowerCase();
@@ -130,6 +98,7 @@ export default function MyEquipmentPage() {
             session.user.email
           )}`,
           {
+            headers: await getAuthHeaders(),
             credentials: "include",
             cache: "no-store",
           }
@@ -145,7 +114,8 @@ export default function MyEquipmentPage() {
         }
       } catch {
         if (active) {
-          setEquipmentList(SAMPLE_OWNER_EQUIPMENT);
+          setEquipmentList([]);
+          showToast("error", "Could not load your equipment. Please try again.");
         }
       } finally {
         if (active) {
@@ -198,15 +168,14 @@ export default function MyEquipmentPage() {
     try {
       const res = await fetch(`${baseUrl}/api/equipment/${id}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(updatedFields),
       });
 
       if (!res.ok) {
-        throw new Error("Backend update failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Backend update failed");
       }
 
       setEquipmentList((prev) =>
@@ -216,15 +185,8 @@ export default function MyEquipmentPage() {
       );
       setEditingItem(null);
       showToast("success", "Equipment updated successfully!");
-    } catch {
-      // Optimistically update local state if backend isn't connected yet
-      setEquipmentList((prev) =>
-        prev.map((item) =>
-          (item._id || item.id) === id ? { ...item, ...updatedFields } : item
-        )
-      );
-      setEditingItem(null);
-      showToast("success", "Equipment updated locally.");
+    } catch (err) {
+      showToast("error", err?.message || "Failed to update equipment.");
     } finally {
       setUpdating(false);
     }
@@ -246,16 +208,17 @@ export default function MyEquipmentPage() {
     try {
       const res = await fetch(`${baseUrl}/api/equipment/${id}`, {
         method: "DELETE",
+        headers: await getAuthHeaders(),
         credentials: "include",
       });
       if (!res.ok) {
-        throw new Error("Backend delete failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Backend delete failed");
       }
       setEquipmentList((prev) => prev.filter((eq) => (eq._id || eq.id) !== id));
       showToast("success", "Equipment deleted successfully.");
-    } catch {
-      setEquipmentList((prev) => prev.filter((eq) => (eq._id || eq.id) !== id));
-      showToast("success", "Equipment removed from list.");
+    } catch (err) {
+      showToast("error", err?.message || "Failed to delete equipment.");
     } finally {
       setDeletingId(null);
     }
@@ -289,7 +252,7 @@ export default function MyEquipmentPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Manage all equipment you have listed—update details, view listings,
-            or delete items[cite: 93, 94].
+            or delete items.
           </p>
         </div>
 
@@ -369,7 +332,7 @@ export default function MyEquipmentPage() {
             </h2>
             <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
               Add your first equipment listing to start receiving rental
-              bookings[cite: 93].
+              bookings.
             </p>
             <Link
               href="/dashboard/add-equipment"
@@ -477,7 +440,7 @@ export default function MyEquipmentPage() {
                   Update Equipment
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Edit listing pricing, quantity, or category[cite: 93, 94]
+                  Edit listing pricing, quantity, or category
                 </p>
               </div>
               <button

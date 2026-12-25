@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   Users,
   Search,
@@ -15,49 +16,6 @@ import {
 } from "lucide-react";
 
 const ROLES = ["Customer", "Owner", "Admin"];
-
-const SAMPLE_USERS = [
-  {
-    _id: "usr-1",
-    name: "Anisur Rahman",
-    email: "anisur.admin@equiprent.com",
-    role: "Admin",
-    status: "Active",
-    createdAt: "2026-08-14T10:30:00Z",
-  },
-  {
-    _id: "usr-2",
-    name: "Mahmudul Hasan",
-    email: "mahmud.owner@equiprent.com",
-    role: "Owner",
-    status: "Active",
-    createdAt: "2026-09-02T14:15:00Z",
-  },
-  {
-    _id: "usr-3",
-    name: "Tanvir Ahmed",
-    email: "tanvir.customer@equiprent.com",
-    role: "Customer",
-    status: "Active",
-    createdAt: "2026-10-11T09:20:00Z",
-  },
-  {
-    _id: "usr-4",
-    name: "Nusrat Jahan",
-    email: "nusrat.media@equiprent.com",
-    role: "Owner",
-    status: "Active",
-    createdAt: "2026-10-25T16:40:00Z",
-  },
-  {
-    _id: "usr-5",
-    name: "Farhana Rahman",
-    email: "farhana.event@equiprent.com",
-    role: "Customer",
-    status: "Suspended",
-    createdAt: "2026-11-04T11:05:00Z",
-  },
-];
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -123,6 +81,7 @@ export default function AdminAllUsersPage() {
       setLoading(true);
       try {
         const res = await fetch(`${baseUrl}/api/users`, {
+          headers: await getAuthHeaders(),
           credentials: "include",
           cache: "no-store",
         });
@@ -135,7 +94,8 @@ export default function AdminAllUsersPage() {
         }
       } catch {
         if (active) {
-          setUsers(SAMPLE_USERS);
+          setUsers([]);
+          showToast("error", "Could not load users. Please try again.");
         }
       } finally {
         if (active) {
@@ -158,26 +118,22 @@ export default function AdminAllUsersPage() {
     try {
       const res = await fetch(`${baseUrl}/api/users/${userId}/role`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({ role: nextRole }),
       });
 
       if (!res.ok) {
-        throw new Error("Role update failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Role update failed");
       }
 
       setUsers((prev) =>
         prev.map((u) => ((u._id || u.id) === userId ? { ...u, role: nextRole } : u))
       );
       showToast("success", `User role updated to ${nextRole}.`);
-    } catch {
-      setUsers((prev) =>
-        prev.map((u) => ((u._id || u.id) === userId ? { ...u, role: nextRole } : u))
-      );
-      showToast("success", `User role updated to ${nextRole}.`);
+    } catch (err) {
+      showToast("error", err?.message || "Role update failed.");
     } finally {
       setUpdatingId(null);
     }
@@ -205,15 +161,14 @@ export default function AdminAllUsersPage() {
     try {
       const res = await fetch(`${baseUrl}/api/users/${userId}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(updatedData),
       });
 
       if (!res.ok) {
-        throw new Error("Manage user update failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Manage user update failed");
       }
 
       setUsers((prev) =>
@@ -223,14 +178,8 @@ export default function AdminAllUsersPage() {
       );
       setManagedUser(null);
       showToast("success", "User permissions & status updated.");
-    } catch {
-      setUsers((prev) =>
-        prev.map((u) =>
-          (u._id || u.id) === userId ? { ...u, ...updatedData } : u
-        )
-      );
-      setManagedUser(null);
-      showToast("success", "User permissions & status updated.");
+    } catch (err) {
+      showToast("error", err?.message || "Manage user update failed.");
     } finally {
       setSavingManage(false);
     }
@@ -264,7 +213,7 @@ export default function AdminAllUsersPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             View registered users, change roles between Customer, Owner, and
-            Admin, and manage user accounts[cite: 95].
+            Admin, and manage user accounts.
           </p>
         </div>
 

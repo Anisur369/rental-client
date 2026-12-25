@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   FileSpreadsheet,
   Search,
@@ -15,69 +16,6 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-
-const SAMPLE_ALL_RENTALS = [
-  {
-    _id: "all-rent-301",
-    customerName: "Tanvir Ahmed",
-    customerEmail: "tanvir.eng@example.com",
-    ownerName: "Mahmudul Hasan",
-    ownerEmail: "mahmud.owner@equiprent.com",
-    equipmentName: "Bosch Heavy Duty Rotary Hammer",
-    requiredQuantity: 2,
-    startDate: "2026-11-10",
-    endDate: "2026-11-13",
-    durationLabel: "4 Days",
-    bookingAmount: 14400,
-    paymentStatus: "Paid",
-    bookingStatus: "Completed",
-  },
-  {
-    _id: "all-rent-302",
-    customerName: "Rafiqul Islam",
-    customerEmail: "rafiq.build@example.com",
-    ownerName: "Mahmudul Hasan",
-    ownerEmail: "mahmud.owner@equiprent.com",
-    equipmentName: "Concrete Mixer Drum Machine",
-    requiredQuantity: 1,
-    startDate: "2026-11-23",
-    endDate: "2026-11-26",
-    durationLabel: "4 Days",
-    bookingAmount: 12400,
-    paymentStatus: "Paid",
-    bookingStatus: "Confirmed",
-  },
-  {
-    _id: "all-rent-303",
-    customerName: "Nadia Chowdhury",
-    customerEmail: "nadia.event@example.com",
-    ownerName: "Nusrat Jahan",
-    ownerEmail: "nusrat.media@equiprent.com",
-    equipmentName: "Portable 10kVA Silent Generator",
-    requiredQuantity: 1,
-    startDate: "2026-11-28",
-    endDate: "2026-12-27",
-    durationLabel: "1 Month",
-    bookingAmount: 52000,
-    paymentStatus: "Pending",
-    bookingStatus: "Pending",
-  },
-  {
-    _id: "all-rent-304",
-    customerName: "Farhana Rahman",
-    customerEmail: "farhana.event@example.com",
-    ownerName: "Nusrat Jahan",
-    ownerEmail: "nusrat.media@equiprent.com",
-    equipmentName: "Sony FX3 Cinema Camera Kit",
-    requiredQuantity: 1,
-    startDate: "2026-11-02",
-    endDate: "2026-11-04",
-    durationLabel: "3 Days",
-    bookingAmount: 13500,
-    paymentStatus: "Failed",
-    bookingStatus: "Cancelled",
-  },
-];
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -171,6 +109,7 @@ export default function AdminAllRentalsPage() {
       setLoading(true);
       try {
         const res = await fetch(`${baseUrl}/api/bookings/admin/all`, {
+          headers: await getAuthHeaders(),
           credentials: "include",
           cache: "no-store",
         });
@@ -185,7 +124,8 @@ export default function AdminAllRentalsPage() {
         }
       } catch {
         if (active) {
-          setRentals(SAMPLE_ALL_RENTALS);
+          setRentals([]);
+          showToast("error", "Could not load rentals. Please try again.");
         }
       } finally {
         if (active) {
@@ -208,15 +148,14 @@ export default function AdminAllRentalsPage() {
     try {
       const res = await fetch(`${baseUrl}/api/bookings/${rentalId}/status`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({ bookingStatus: nextStatus }),
       });
 
       if (!res.ok) {
-        throw new Error("Status update failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Status update failed");
       }
 
       setRentals((prev) =>
@@ -227,15 +166,8 @@ export default function AdminAllRentalsPage() {
         )
       );
       showToast("success", `Booking status updated to ${nextStatus}.`);
-    } catch {
-      setRentals((prev) =>
-        prev.map((item) =>
-          (item._id || item.id) === rentalId
-            ? { ...item, bookingStatus: nextStatus }
-            : item
-        )
-      );
-      showToast("success", `Booking status updated to ${nextStatus}.`);
+    } catch (err) {
+      showToast("error", err?.message || "Status update failed.");
     } finally {
       setUpdatingId(null);
     }
@@ -281,7 +213,7 @@ export default function AdminAllRentalsPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Monitor and manage all rental booking records across customers,
-            owners, and equipment listings[cite: 61]।
+            owners, and equipment listings.
           </p>
         </div>
 

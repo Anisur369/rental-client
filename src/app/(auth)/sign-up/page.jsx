@@ -152,33 +152,18 @@ export default function SignUpPage() {
 
     setSubmitting(true);
     try {
+      // The role field is server-controlled in Better Auth config and always
+      // defaults to "Customer" for email/password and Google sign-ups.
       const result = await signUp.email({
         name: name.trim(),
         email: email.trim(),
         password,
         image: photoUrl.trim() || undefined,
-        role: "Customer",
         callbackURL: "/dashboard",
       });
 
       if (result?.error) {
         throw new Error(result.error.message || "Registration failed.");
-      }
-
-      // Sync default Customer role & profile with backend if API exists
-      const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
-      if (baseUrl) {
-        await fetch(`${baseUrl}/api/users/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            name: name.trim(),
-            email: email.trim(),
-            image: photoUrl.trim() || "",
-            role: "Customer",
-          }),
-        }).catch(() => {});
       }
 
       localStorage.setItem("userRole", "Customer");

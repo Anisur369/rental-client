@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { getAuthHeaders } from "@/lib/getTokenFromClient";
 import {
   XCircle,
   RotateCcw,
@@ -15,6 +16,37 @@ function PaymentCancelContent() {
   const searchParams = useSearchParams();
   const reason = searchParams.get("reason");
   const bookingId = searchParams.get("bookingId");
+  const sessionId = searchParams.get("session_id") || "";
+  const [cancelStatus, setCancelStatus] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function cancelPendingBooking() {
+      if (!sessionId) return;
+      const baseUrl = process.env.NEXT_PUBLIC_API_URL || "";
+      if (!baseUrl) return;
+
+      try {
+        const res = await fetch(`${baseUrl}/api/payments/cancel-session`, {
+          method: "POST",
+          headers: await getAuthHeaders({ "Content-Type": "application/json" }),
+          credentials: "include",
+          body: JSON.stringify({ sessionId }),
+        });
+        if (res.ok && active) {
+          setCancelStatus("Your pending booking has been marked as cancelled.");
+        }
+      } catch {
+        // Booking simply stays pending if cancellation sync fails.
+      }
+    }
+
+    cancelPendingBooking();
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
 
   const retryCheckoutHref = bookingId
     ? `/payment/checkout?bookingId=${encodeURIComponent(bookingId)}`
@@ -41,12 +73,18 @@ function PaymentCancelContent() {
           <p className="mt-2 text-sm text-slate-600">
             Your Stripe payment session was cancelled or interrupted. No amount
             has been charged to your card, and your rental booking remains
-            unconfirmed[cite: 23].
+            unconfirmed.
           </p>
 
           {reason && (
             <div className="mt-4 w-full rounded-xl border border-rose-200/80 bg-rose-50/70 px-4 py-2.5 text-xs font-semibold text-rose-800">
               Reason: {reason}
+            </div>
+          )}
+
+          {cancelStatus && (
+            <div className="mt-4 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700">
+              {cancelStatus}
             </div>
           )}
         </div>

@@ -29,7 +29,7 @@ function NotFound() {
         <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-slate-600 sm:text-base">
           The page or equipment link you are looking for might have been moved,
           removed, or never existed. Head back home or explore available
-          equipment listings[cite: 100, 102].
+          equipment listings.
         </p>
 
         {/* Action Buttons */}
