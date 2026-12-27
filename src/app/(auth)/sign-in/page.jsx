@@ -1,10 +1,10 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Swal from "sweetalert2";
-import { signIn } from "@/lib/auth-client";
+import { signIn, useSession } from "@/lib/auth-client";
 import {
   Wrench,
   Mail,
@@ -49,6 +49,8 @@ function SignInContent() {
       : "/dashboard";
   const authError = searchParams.get("error");
 
+  const { data: session, isPending: sessionPending } = useSession();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -59,6 +61,15 @@ function SignInContent() {
   );
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  useEffect(() => {
+    if (sessionPending || !session?.user) return;
+    if (loading || googleLoading) return;
+    router.replace(callbackUrl);
+  }, [sessionPending, session, loading, googleLoading, router, callbackUrl]);
+
+  const shouldRedirect =
+    !sessionPending && Boolean(session?.user) && !loading && !googleLoading;
 
   const notifySuccess = async (title, text) => {
     try {
@@ -143,6 +154,21 @@ function SignInContent() {
       setGoogleLoading(false);
     }
   };
+
+  if (sessionPending || shouldRedirect) {
+    return (
+      <section className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-slate-50 px-4 py-12">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-amber-500 border-t-transparent" />
+          <p className="text-sm font-semibold text-slate-600">
+            {session?.user
+              ? "You are already signed in. Redirecting to your dashboard..."
+              : "Checking your session..."}
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">

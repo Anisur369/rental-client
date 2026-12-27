@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
-import { signIn, signUp } from "@/lib/auth-client";
+import { signIn, signUp, useSession } from "@/lib/auth-client";
 import {
   Wrench,
   User,
@@ -58,6 +58,7 @@ function validatePassword(pwd) {
 
 export default function SignUpPage() {
   const router = useRouter();
+  const { data: session, isPending: sessionPending } = useSession();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -69,6 +70,15 @@ export default function SignUpPage() {
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (sessionPending || !session?.user) return;
+    if (submitting || googleLoading) return;
+    router.replace("/dashboard");
+  }, [sessionPending, session, submitting, googleLoading, router]);
+
+  const shouldRedirect =
+    !sessionPending && Boolean(session?.user) && !submitting && !googleLoading;
 
   const showErrorToast = (message) => {
     setErrorMsg(message);
@@ -205,6 +215,21 @@ export default function SignUpPage() {
       setGoogleLoading(false);
     }
   };
+
+  if (sessionPending || shouldRedirect) {
+    return (
+      <section className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-slate-50 px-4 py-12">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-amber-500 border-t-transparent" />
+          <p className="text-sm font-semibold text-slate-600">
+            {session?.user
+              ? "You are already signed in. Redirecting to your dashboard..."
+              : "Checking your session..."}
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   const hasMinLength = password.length >= 6;
   const hasUppercase = /[A-Z]/.test(password);
