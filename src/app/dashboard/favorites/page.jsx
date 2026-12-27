@@ -23,6 +23,8 @@ export default function FavoritesPage() {
   const [removingId, setRemovingId] = useState(null);
   const [feedback, setFeedback] = useState(null);
 
+  console.log(feedback);
+
   const showToast = (type, message) => {
     setFeedback({ type, message });
     setTimeout(() => {
