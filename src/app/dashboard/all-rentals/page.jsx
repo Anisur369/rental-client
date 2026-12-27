@@ -94,7 +94,7 @@ export default function AdminAllRentalsPage() {
   const [page, setPage] = useState(1);
   const pageSize = 6;
 
-  console.log(updatingId)
+  console.log(feedback)
 
   const showToast = (type, message) => {
     setFeedback({ type, message });
