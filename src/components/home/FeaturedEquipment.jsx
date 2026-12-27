@@ -43,7 +43,7 @@ export default function FeaturedEquipment({ initialItems = null }) {
   const [loading, setLoading] = useState(!initialItems);
   const [loadError, setLoadError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
-console.log("hello world")
+  
   useEffect(() => {
     if (initialItems) return;
 

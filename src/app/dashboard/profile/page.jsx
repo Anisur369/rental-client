@@ -35,6 +35,7 @@ export default function ProfilePage() {
 
   if (!isPending && userKey && userKey !== syncedUserKey) {
     setSyncedUserKey(userKey);
+    console.log("secrite")
     const fallbackRole =
       session?.user?.role ||
       (typeof window !== "undefined" && localStorage.getItem("userRole")) ||
